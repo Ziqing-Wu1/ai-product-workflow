@@ -3,3 +3,8 @@ __pycache__/
 .venv/
 venv/
 .env
+
+# 临时/备份文件，不进版本库
+*.bak
+run_idea_full.txt
+.pytest_cache/
