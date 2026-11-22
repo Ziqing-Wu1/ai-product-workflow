@@ -8,3 +8,6 @@ venv/
 *.bak
 run_idea_full.txt
 .pytest_cache/
+outputs/
+
+
