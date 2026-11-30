@@ -28,7 +28,7 @@
 - [ ] **③ 换完重跑一次，覆盖 `examples/`**：原来那份是 OpenRouter 免费模型生成的，和 README 里写的模型对不上
 - [ ] **④ `README.md` 先填不依赖数字的 5 节**：一句话定位 / 快速开始（写清用 `D:\miniconda3\python.exe`）/ 输入输出示例 / 目录说明 / 设计取舍 / 已知限制 / 待办 —— 共 8 节，只差「评测」那一节等 baseline
 - [ ] **⑤ `generate_text` 返回元信息**：`model` / `tokens_in` / `tokens_out` / `latency_ms` / `fallback_used`（现在只有 `print`，评测拿不到）
-- [ ] **⑥ `run_idea.py` 改成读 `prompts/v1/`**：`run_workflow(idea, prompt_version="v1")`，版本号写进输出目录名。**自己写**
+- [x] 2026-11-26 **⑥ `run_idea.py` 改成读 `prompts/v1/`**：`load_prompt()` 自己写；4 个任务收成 `TASK_SPECS` 三元组；`run_workflow(idea, prompt_version="v1")`，版本号进输出目录名和 README；system prompt 移出循环改读 `system.md`。特征测试 before/after 去空白后 4/4 一致，pytest 6 passed，286 行 → 215 行
 - [ ] **⑦ `eval/run_eval.py`**（约 60 行）：先 3 条 case × prd 一个任务跑通，再扩 20 条。**自己写，我只 review**
 - [ ] **⑧ 跑 v1 baseline**，数字填进 `PROMPT_LOG.md` 第一行 + README 第 6 节
 - [ ] **⑨ `DECISIONS.md` 建文件**，补前 3 条：为什么 idea 驱动不用 config / 为什么换掉 OpenRouter 免费池 / 为什么 prompt 用目录快照

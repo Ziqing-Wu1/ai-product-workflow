@@ -15,6 +15,14 @@ from market_research import research_product
 
 OUTPUT_ROOT = PROJECT_ROOT / "outputs" / "idea_runs"
 
+# 每个任务三项：输出文件名、文档标题、对应 prompt 文件名（prompts/{version}/{文件名}.md）
+TASK_SPECS = [
+    ("01_product_prd.md", "产品需求文档（PRD）", "prd"),
+    ("02_feasibility.md", "产品可行性分析", "feasibility"),
+    ("03_packaging_plan.md", "产品包装方案", "packaging"),
+    ("04_marketing_copy.md", "平台营销文案", "marketing"),
+]
+
 
 def safe_name(name: str) -> str:
     """生成适用于 Windows 文件夹名称的安全名称。"""
@@ -22,92 +30,47 @@ def safe_name(name: str) -> str:
     name = name.strip(" .")
     return name[:50] or "未命名产品"
 
+def load_prompt(version: str, name: str) -> str:
+    """读取 prompts/{version}/{name}.md，返回剥掉 front matter 之后的正文。"""
+    path = PROJECT_ROOT / "prompts" / version / f"{name}.md"
 
-def build_tasks(idea: str, research: str) -> list:
+    if not path.exists():
+        raise FileNotFoundError(f"找不到 prompt 文件：{path}")
+
+    lines = path.read_text(encoding="utf-8").splitlines()
+
+    marks = 0      # 已经遇到几条分隔线
+    cut = 0        # 正文从第几行开始（默认从头开始）
+    for i, line in enumerate(lines):
+        if line.strip() == "---":
+            marks += 1
+            if marks == 2:
+                cut = i + 1
+                break
+
+    body = "\n".join(lines[cut:]).strip()
+
+    if not body:
+        raise ValueError(f"prompt 正文为空：{path}")
+
+    return body
+
+
+def build_tasks(idea: str, research: str, version: str = "v1") -> list:
     """构建四个 AI 文档生成任务。"""
-    common = f"""
-产品创意：{idea}
+    common = load_prompt(version, "_common")
+    common = common.replace("{{idea}}", idea).replace("{{research}}", research)
 
-联网市场调研资料：
-{research}
+    tasks = []
+    for filename, title, prompt_name in TASK_SPECS:
+        tasks.append(
+            (filename, title, common + "\n\n" + load_prompt(version, prompt_name))
+        )
 
-请遵循以下原则：
-1. 使用中文和 Markdown。
-2. 区分已知事实、合理推断和待验证事项。
-3. 市场信息尽量标注对应的来源网址。
-4. 不得编造市场规模、销量、价格、调查数据或供应商报价。
-5. 如果资料不足，请明确说明，不要把推测写成事实。
-"""
-
-    return [
-        (
-            "01_product_prd.md",
-            "产品需求文档（PRD）",
-            common + """
-请生成一份结构完整、具体可执行的产品需求文档，至少包含：
-1. 产品概述与核心定位
-2. 目标用户及其需求
-3. 用户痛点与使用场景
-4. 核心功能或产品特性
-5. 产品规格与关键要求
-6. 用户使用流程
-7. 差异化优势
-8. 成功指标
-9. 风险与待验证事项
-不要擅自把未确认的规格和价格写成既定事实。
-""",
-        ),
-        (
-            "02_feasibility.md",
-            "产品可行性分析",
-            common + """
-请评估这个产品的可行性，至少包含：
-1. 市场需求及证据
-2. 目标用户与购买动机
-3. 竞品及替代方案
-4. 产品差异化机会
-5. 成本、定价和盈利模式的分析框架
-6. 生产、供应链或技术实现难点
-7. 营销和销售渠道
-8. 主要风险
-9. 低成本验证方案
-10. 最终建议：建议尝试、需要验证后再尝试，或暂不建议
-没有可靠数据时，不要编造具体利润或市场份额。
-""",
-        ),
-        (
-            "03_packaging_plan.md",
-            "产品包装方案",
-            common + """
-请设计两个有明显区别的包装方向，至少包含：
-1. 每个方向的设计主题和目标用户
-2. 颜色、材质、结构和视觉元素
-3. 包装信息层级与文案建议
-4. 开箱体验与差异化亮点
-5. 成本控制思路
-6. 需要向供应商确认的规格、起订量和报价
-7. 可用于后续 AI 图片生成的中文提示词
-不要编造供应商报价。对不确定的包装规格作出明确标记。
-""",
-        ),
-        (
-            "04_marketing_copy.md",
-            "平台营销文案",
-            common + """
-请生成适用于以下渠道的营销内容：
-1. 小红书：标题、正文、话题标签
-2. 微信公众号：文章标题、开头、正文大纲
-3. 电商商品页：商品标题、卖点、详情页结构
-4. 短视频：30 秒视频脚本
-5. 面向目标用户的核心宣传语
-文案应具体、自然，避免空洞口号。
-不得使用未经证实的功效、销量、用户评价或绝对化宣传。
-""",
-        ),
-    ]
+    return tasks
 
 
-def run_workflow(idea: str) -> dict:
+def run_workflow(idea: str, prompt_version: str = "v1") -> dict:
     """运行完整产品孵化工作流，返回可供 API 使用的结果。"""
     idea = idea.strip()
 
@@ -115,7 +78,7 @@ def run_workflow(idea: str) -> dict:
         raise ValueError("产品创意不能为空")
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    output_dir = OUTPUT_ROOT / f"{safe_name(idea)}_{timestamp}"
+    output_dir = OUTPUT_ROOT / f"{safe_name(idea)}_{prompt_version}_{timestamp}"
     output_dir.mkdir(parents=True, exist_ok=True)
 
     research_ok = True
@@ -140,22 +103,12 @@ def run_workflow(idea: str) -> dict:
         )
 
     # 第二步：生成四份文档
-    tasks = build_tasks(idea, research)
+    tasks = build_tasks(idea, research, prompt_version)
+    system_prompt = load_prompt(prompt_version, "system")
     success_count = 0
 
     for filename, title, user_prompt in tasks:
         output_path = output_dir / filename
-
-        system_prompt = """
-你是一名专业的产品经理和产品孵化顾问。
-请根据产品创意和市场调研资料，生成结构清晰、具体可执行的中文 Markdown 文档。
-
-要求：
-- 优先使用提供的调研资料。
-- 明确区分事实、推断和待验证事项。
-- 不得虚构数据或来源。
-- 直接输出文档正文，不要输出与任务无关的说明。
-"""
 
         try:
             content = generate_text(system_prompt, user_prompt)
@@ -183,6 +136,7 @@ def run_workflow(idea: str) -> dict:
         f"# {idea}：本次运行摘要",
         "",
         f"- 运行时间：{timestamp}",
+        f"- 提示词版本：{prompt_version}",
         f"- 市场调研：{'成功' if research_ok else '失败，结果需验证'}",
         f"- 成功生成文档：{success_count}/4",
         "",
