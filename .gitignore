@@ -10,4 +10,11 @@ run_idea_full.txt
 .pytest_cache/
 outputs/
 
+# 编辑器/工具产生的项目数据目录
+.codebuddy/
+
+# 重构前后的输出快照：一次性对照证据，结论已写进 commit message，不必入库
+before.txt
+after.txt
+
 
