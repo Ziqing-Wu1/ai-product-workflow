@@ -1,5 +1,6 @@
 
 import os
+import time
 from pathlib import Path
 
 import requests
@@ -23,12 +24,15 @@ MODELS = [
 DEFAULT_MAX_TOKENS = 3500
 
 
-def generate_text(
+def _call_models(
     system_prompt: str,
     user_prompt: str,
     max_tokens: int = DEFAULT_MAX_TOKENS,
-) -> str:
-    """调用免费模型；失败时切换模型，避免反复重试同一模型。"""
+) -> dict:
+    """调用免费模型；失败时切换模型，避免反复重试同一模型。
+
+    返回 dict：正文 + 本次调用的元信息（模型名 / token / 耗时 / 是否切换过模型）。
+    """
 
     if not API_KEY:
         raise RuntimeError(
@@ -41,8 +45,11 @@ def generate_text(
     }
 
     errors = []
+    attempts = []
 
     for model in MODELS:
+        attempts.append(model)
+
         payload = {
             "model": model,
             "messages": [
@@ -54,6 +61,7 @@ def generate_text(
         }
 
         print(f"\n正在尝试模型：{model}")
+        started = time.perf_counter()
 
         try:
             response = requests.post(
@@ -74,6 +82,7 @@ def generate_text(
 
             data = response.json()
             choices = data.get("choices", [])
+            usage = data.get("usage", {}) or {}
 
             if not choices:
                 error = f"{model} 没有返回 choices。"
@@ -95,12 +104,20 @@ def generate_text(
                 )
 
             if isinstance(content, str) and content.strip():
+                elapsed_ms = int((time.perf_counter() - started) * 1000)
                 print(f"AI 使用模型：{data.get('model', model)}")
                 print(f"生成结束原因：{choice.get('finish_reason')}")
-                return content.strip()
+                return {
+                    "text": content.strip(),
+                    "model": data.get("model", model),
+                    "tokens_in": usage.get("prompt_tokens"),
+                    "tokens_out": usage.get("completion_tokens"),
+                    "latency_ms": elapsed_ms,
+                    "fallback_used": len(attempts) > 1,
+                    "attempts": attempts,
+                }
 
             reason = choice.get("finish_reason")
-            usage = data.get("usage", {})
             error = (
                 f"{model} 返回空文本；结束原因={reason}；"
                 f"生成 Token={usage.get('completion_tokens', '未知')}。"
@@ -118,3 +135,21 @@ def generate_text(
         "所有备用模型均未返回有效文本。\n"
         + "\n".join(errors[-5:])
     )
+
+
+def generate_text(
+    system_prompt: str,
+    user_prompt: str,
+    max_tokens: int = DEFAULT_MAX_TOKENS,
+) -> str:
+    """只返回正文。原有调用方式保持不变。"""
+    return _call_models(system_prompt, user_prompt, max_tokens)["text"]
+
+
+def generate_text_with_meta(
+    system_prompt: str,
+    user_prompt: str,
+    max_tokens: int = DEFAULT_MAX_TOKENS,
+) -> dict:
+    """返回正文和元信息，供评测脚本记录 token、耗时和 fallback。"""
+    return _call_models(system_prompt, user_prompt, max_tokens)

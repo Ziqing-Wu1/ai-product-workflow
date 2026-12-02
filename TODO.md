@@ -2,7 +2,7 @@
 
 > 规则：**一次只做一行**。做完把 `[ ]` 改 `[x]`，并写当天日期。
 > 每行都必须能指向一个「可核验的产物」（文件、数字、URL），不是"学习 XX"这种动作。
-> 建立于 2026-11-22，最后一次复查 2026-11-22 13:20。
+> 建立于 2026-11-22，最后一次复查 2026-11-30 23:20（复查内容：`ai_client.py` 错误分流一条写精确 + 换模型时先修这条）。
 
 ---
 
@@ -27,7 +27,7 @@
 - [ ] **② 换主力模型到阿里百炼直连**（`DASHSCOPE_API_KEY` + `dashscope compatible-mode` base_url）：只改 `ai_client.py` 三处（key 变量名 / API_URL / MODELS），先只接一家，**不要一次上三家**。动手前先在百炼控制台核对当前模型名
 - [ ] **③ 换完重跑一次，覆盖 `examples/`**：原来那份是 OpenRouter 免费模型生成的，和 README 里写的模型对不上
 - [ ] **④ `README.md` 先填不依赖数字的 5 节**：一句话定位 / 快速开始（写清用 `D:\miniconda3\python.exe`）/ 输入输出示例 / 目录说明 / 设计取舍 / 已知限制 / 待办 —— 共 8 节，只差「评测」那一节等 baseline
-- [ ] **⑤ `generate_text` 返回元信息**：`model` / `tokens_in` / `tokens_out` / `latency_ms` / `fallback_used`（现在只有 `print`，评测拿不到）
+- [x] 2026-11-30 **⑤ `generate_text` 返回元信息**：拆成三层——`_call_models()` 返回 dict（text / model / tokens_in / tokens_out / latency_ms / fallback_used / attempts），`generate_text()` 包一层仍返回 str（老调用零改动），`generate_text_with_meta()` 给评测用。假响应验证过：正常路径 `fallback_used=False`，首个模型 503 时切到第二个且 `attempts` 记录两个模型；pytest 6 passed
 - [x] 2026-11-26 **⑥ `run_idea.py` 改成读 `prompts/v1/`**：`load_prompt()` 自己写；4 个任务收成 `TASK_SPECS` 三元组；`run_workflow(idea, prompt_version="v1")`，版本号进输出目录名和 README；system prompt 移出循环改读 `system.md`。特征测试 before/after 去空白后 4/4 一致，pytest 6 passed，286 行 → 215 行
 - [ ] **⑦ `eval/run_eval.py`**（约 60 行）：先 3 条 case × prd 一个任务跑通，再扩 20 条。**自己写，我只 review**
 - [ ] **⑧ 跑 v1 baseline**，数字填进 `PROMPT_LOG.md` 第一行 + README 第 6 节
@@ -45,7 +45,12 @@
 - [ ] **异步化**：`requests` → `httpx.AsyncClient`，端点 `def` → `async def`
 - [ ] **SQLite 记账表**：model / tokens / 延迟 / 折算成本；加一条查询「本月总成本 + P95 延迟」
 - [ ] README 补「评测」小节，贴 baseline 和模型对比表
-- [ ] 修 `ai_client.py` 超时策略：现在 `timeout=120` 一把梭，不区分超时 / 429 / 5xx
+- [ ] **修 `ai_client.py` 的错误分流**（原「超时策略」一条，2026-11-30 复查后写精确）：现在 `if not response.ok: continue` 不看状态码，400 参数错误、401 key 无效也会把三个模型全试一遍，最后只抛一句「所有模型都失败」，真实原因被三条无关报错埋掉。
+  - 4xx（除 429）→ 直接 `raise`，不换模型
+  - 429 / 5xx / 连接超时 → `continue` 换下一个
+  - `timeout=120` 一把梭改成连接 / 读分开（如 `(10, 120)`），否则连不上也要干等 120 秒
+  - 验证方式：把 `MODELS` 第一个改成不存在的模型名，看是否只报一次 404，而不是报三次
+  - **做 ② 换模型时如果反复出现「所有模型都失败」，先修这条再排查**，否则百炼的真实报错（模型名写错、base_url 写错）会被三条噪音盖住
 
 ## P2 · 1 月（考完）
 
