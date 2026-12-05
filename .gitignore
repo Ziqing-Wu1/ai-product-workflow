@@ -10,6 +10,9 @@ run_idea_full.txt
 .pytest_cache/
 outputs/
 
+# 评测产物：可随时用 eval/run_eval.py 重新生成，不入库
+eval/runs/
+
 # 编辑器/工具产生的项目数据目录
 .codebuddy/
 
