@@ -10,18 +10,19 @@ from dotenv import load_dotenv
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(PROJECT_ROOT / ".env")
 
-API_KEY = os.getenv("OPENROUTER_API_KEY")
-API_URL = "https://openrouter.ai/api/v1/chat/completions"
+API_KEY = os.getenv("ARK_API_KEY")
+API_URL = "https://ark.cn-beijing.volces.com/api/v3/chat/completions"
 
-# 优先使用已经成功返回正文的模型
+# 火山方舟。单模型：评测要「一次只有一个自变量」，跨供应商 fallback 属 TODO P1
 MODELS = [
-    "nvidia/nemotron-3.5-lightning:free",
-    "recursive/flint-v1.0:free",
-    "openrouter/free",
+    "doubao-seed-2-1-lite-260915",
 ]
 
-# 默认生成上限：3500 Token
-DEFAULT_MAX_TOKENS = 3500
+# 默认生成上限：8000 Token
+# 3500 实测会把 prd/feasibility 截断在最后 1~2 节（finish_reason=length），
+# 而截断会被 S 指标记成「模型漏写小节」，等于让 token 预算冒充模型能力。
+# lite 实测接受 16000，取 8000 留余量
+DEFAULT_MAX_TOKENS = 8000
 
 
 def _call_models(
@@ -36,7 +37,7 @@ def _call_models(
 
     if not API_KEY:
         raise RuntimeError(
-            "没有找到 OPENROUTER_API_KEY，请检查项目根目录的 .env 文件。"
+            "没有找到 ARK_API_KEY，请检查项目根目录的 .env 文件。"
         )
 
     headers = {
@@ -58,6 +59,9 @@ def _call_models(
             ],
             "max_tokens": max_tokens,
             "temperature": 0.3,
+            # doubao-seed 系列默认会开深度思考，思考过程先吃掉 max_tokens，
+            # 正文本该写满 9 个小节却在半路被 finish_reason=length 截断 → S 虚假偏低
+            "thinking": {"type": "disabled"},
         }
 
         print(f"\n正在尝试模型：{model}")
