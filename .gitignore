@@ -10,8 +10,16 @@ run_idea_full.txt
 .pytest_cache/
 outputs/
 
-# 评测产物：可随时用 eval/run_eval.py 重新生成，不入库
-eval/runs/
+# 评测产物：文档正文可随时用 eval/run_eval.py 重新生成，不入库
+# 但 report/（results.csv + summary.md）是结论本身，必须能被人点开复核，
+# 所以逐层放行：先忽略 runs 下所有条目 → 恢复 run 目录 → 再忽略 run 下的
+# 条目（含每条 case 目录）→ 最后恢复 report/ 里的文件。
+# 注意 git 的规则：父目录被忽略时，! 无法恢复其子文件，故不能只写一行 !report。
+eval/runs/*
+!eval/runs/*/
+eval/runs/*/*
+!eval/runs/*/report/
+!eval/runs/*/report/*
 
 # 编辑器/工具产生的项目数据目录
 .codebuddy/
