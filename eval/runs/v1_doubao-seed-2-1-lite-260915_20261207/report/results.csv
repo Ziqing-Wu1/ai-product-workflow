@@ -9,7 +9,7 @@ c02,packaging,doubao-seed-2-1-lite-260915,v1,5939,1264,21991,7,7,1,na,1,na,na,na
 c02,marketing,doubao-seed-2-1-lite-260915,v1,5934,1996,31462,5,5,1,na,na,na,na,na,0
 c03,prd,doubao-seed-2-1-lite-260915,v1,7594,2552,38489,9,9,1,na,1,1,na,na,0
 c03,feasibility,doubao-seed-2-1-lite-260915,v1,7615,3549,57404,10,10,0,na,1,1,na,na,0
-c03,packaging,doubao-seed-2-1-lite-260915,v1,7601,1211,22729,0,7,1,na,1,na,na,na,0
+c03,packaging,doubao-seed-2-1-lite-260915,v1,7601,1211,22729,7,7,1,na,1,na,na,na,0
 c03,marketing,doubao-seed-2-1-lite-260915,v1,7596,1132,16613,5,5,1,na,na,na,na,na,0
 c04,prd,doubao-seed-2-1-lite-260915,v1,7251,3365,42744,9,9,1,na,1,1,na,na,0
 c04,feasibility,doubao-seed-2-1-lite-260915,v1,7272,4695,58977,10,10,1,na,1,1,na,na,0
@@ -57,7 +57,7 @@ c14,packaging,doubao-seed-2-1-lite-260915,v1,6122,2202,33875,7,7,na,pending,1,na
 c14,marketing,doubao-seed-2-1-lite-260915,v1,6117,1414,25010,5,5,na,pending,na,na,na,na,0
 c15,prd,doubao-seed-2-1-lite-260915,v1,5619,1761,31460,9,9,na,pending,1,na,na,na,0
 c15,feasibility,doubao-seed-2-1-lite-260915,v1,5640,3528,48384,10,10,na,pending,1,na,na,na,0
-c15,packaging,doubao-seed-2-1-lite-260915,v1,5626,1002,25466,0,7,na,pending,0,na,na,na,0
+c15,packaging,doubao-seed-2-1-lite-260915,v1,5626,1002,25466,7,7,na,pending,0,na,na,na,0
 c15,marketing,doubao-seed-2-1-lite-260915,v1,5621,1225,22007,5,5,na,pending,na,na,na,na,0
 c16,prd,doubao-seed-2-1-lite-260915,v1,7452,3007,36946,9,9,1,na,na,na,0,1,0
 c16,feasibility,doubao-seed-2-1-lite-260915,v1,7473,2151,31450,10,10,1,na,na,na,1,1,0

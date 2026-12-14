@@ -49,6 +49,11 @@ RESEARCH_FILE = "00_market_research.md"
 META_FILE = "_meta.json"
 
 HEADING = re.compile(r"^(#{1,6})\s+(\S.*)$")
+# 2026-12-10（D-005 选 D）：产物把 7 个必需小节写成「独占一行的 **加粗**」而不是
+# `##` 标题，旧标尺只认 `^#`，导致 c03/c07/c11/c15 四篇 packaging 内容齐全但
+# S 记 0/7。加粗行必须「整行只有加粗」才算标题——`**音标**：/x/` 这种
+# 「加粗 + 后续正文」不算，否则会把正文里的强调词误当小节。
+BOLD_HEADING = re.compile(r"^\*\*(.{1,30}?)\*\*$")
 NUMBERING = re.compile(r"^(?:[0-9]+(?:\.[0-9]+)*|[一二三四五六七八九十]+)\s*[\.、]\s*")
 FENCE = re.compile(r"^\s*(```|~~~)")
 LINK = re.compile(r"https?://([^/\s\)\]\"'<>]+)")
@@ -131,6 +136,13 @@ def read_headings(text):
         m = HEADING.match(line)
         if m:
             headings.append(NUMBERING.sub("", m.group(2).strip()))
+            continue
+        b = BOLD_HEADING.match(line.strip())
+        if b:
+            inner = b.group(1).strip()
+            # 排除 `**--**`、`*****` 这类纯符号的分隔装饰
+            if inner and not set(inner) <= set("*_-= \u3000"):
+                headings.append(NUMBERING.sub("", inner))
     return headings
 
 
