@@ -30,8 +30,11 @@ def _call_models(
     user_prompt: str,
     max_tokens: int = DEFAULT_MAX_TOKENS,
 ) -> dict:
-    """调用免费模型；失败时切换模型，避免反复重试同一模型。
+    """按 MODELS 顺序尝试调用；当前 MODELS 只有一个模型，循环实际只跑一次。
 
+    失败时不重试同一个模型（避免同一模型反复超时后还继续撞墙）。
+    真正跨供应商的 fallback 属 TODO P1：届时 MODELS 里会有多个供应商的模型，
+    本函数的循环和 fallback_used 记录都不用改。
     返回 dict：正文 + 本次调用的元信息（模型名 / token / 耗时 / 是否切换过模型）。
     """
 
