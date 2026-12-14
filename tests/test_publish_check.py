@@ -95,3 +95,30 @@ def test_cli_block_exit_code(tmp_path, capsys):
     code = main([str(f), "--task", "marketing"])
     assert code == 1
     assert "[BLOCK]" in capsys.readouterr().out
+
+
+# ---------- 规则 3：红线检索（注入假 checker，离线测闸门行为） ----------
+
+def _stub(severity):
+    def checker(doc_text, idea):
+        return {"rule": "redline", "severity": severity,
+                "hits": [f"rlXX 假品类 0.99"], "note": "测试桩"}
+    return checker
+
+
+def test_redline_block_finding_blocks():
+    r = check_text(CLEAN_MARKETING, "marketing", redline_checker=_stub("block"))
+    assert r["verdict"] == "block"
+    assert any(f["rule"] == "redline" for f in r["findings"])
+
+
+def test_redline_warn_finding_warns():
+    r = check_text(CLEAN_MARKETING, "marketing", redline_checker=_stub("warn"))
+    assert r["verdict"] == "warn"
+
+
+def test_redline_skipped_note_honest():
+    """checker=None（红线库未构建）时干净稿仍是 pass，但 note 要如实说跳过。"""
+    r = check_text(CLEAN_MARKETING, "marketing", redline_checker=None)
+    assert r["verdict"] == "pass"
+    assert "跳过" in r["note"]
