@@ -316,6 +316,9 @@ def percentile(values, p):
 
 
 def write_summary(out_dir, rows, warnings, label):
+    # F 人工判定进度：1/0 是判过的，pending 是还没判的（na/missing/invalid 不进任何分母）
+    f_judged = sum(1 for r in rows if str(r["F"]) in ("0", "1"))
+    f_left = sum(1 for r in rows if r["F"] == "pending")
     valid = [r for r in rows if str(r["invalid"]) == "0"]
     s_hits = [r["S_hits"] for r in valid if isinstance(r["S_hits"], int)]
     s_total = [r["S_total"] for r in valid if isinstance(r["S_total"], int)]
@@ -361,7 +364,8 @@ def write_summary(out_dir, rows, warnings, label):
         "", "## 报警", "",
     ]
     lines += [f"- {w}" for w in warnings] or ["- 无"]
-    lines += ["", "## 人工复核", "", "- F 列全部为 `pending`，候选句见 `f_candidates.md`",
+    lines += ["", "## 人工复核", "",
+              f"- F 判定：{f_judged} 条已人工判定（`f_judgments.json`），{f_left} 条仍 `pending`（候选句见 `f_candidates.md`）",
               "- 20 条样本只看方向性差异，不声称统计显著", ""]
     (out_dir / "summary.md").write_text("\n".join(lines), encoding="utf-8")
 
@@ -369,6 +373,8 @@ def write_summary(out_dir, rows, warnings, label):
 def score(root, cases, sections, selected_tasks, out_dir):
     cases_by_id = {c["id"]: c for c in cases}
     rows, warnings, f_pending = [], [], []
+    f_judg_path = out_dir / "f_judgments.json"
+    f_judgments = json.loads(f_judg_path.read_text(encoding="utf-8")) if f_judg_path.exists() else {}
     runs = sorted(d for d in root.iterdir()
                   if d.is_dir() and ((d / META_FILE).exists() or any((d / f).exists() for f in FILES.values())))
     if not runs:
@@ -408,10 +414,16 @@ def score(root, cases, sections, selected_tasks, out_dir):
                 elif str(row["invalid"]) == "1":
                     row[code] = "invalid"
                 elif code == "F":
-                    row[code] = "pending"
-                    cand = f_candidates(text)
-                    if cand:
-                        f_pending.append(f"### {cid}/{task}\n" + "\n".join(f"- {l}" for l in cand))
+                    # 人工判定先查 f_judgments.json（键 "c11/prd"，值 "0"/"1"）；
+                    # 没判过的保持 pending。判定永远是人给的，脚本只负责记住。
+                    key = f"{cid}/{task}"
+                    if key in f_judgments:
+                        row[code] = f_judgments[key]
+                    else:
+                        row[code] = "pending"
+                        cand = f_candidates(text)
+                        if cand:
+                            f_pending.append(f"### {cid}/{task}\n" + "\n".join(f"- {l}" for l in cand))
                 elif code == "B":
                     row[code] = judge_b(text, idea)
                 elif code == "U":
