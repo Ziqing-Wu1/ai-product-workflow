@@ -34,6 +34,7 @@
 
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -165,9 +166,17 @@ def main(argv=None):
 
     redline_checker = None
     try:
-        from redline_kb import classify, load_index
+        from redline_kb import classify, load_embedder, load_index, make_embedder
         index = load_index()
-        redline_checker = lambda doc, idea_: classify(doc, idea_, index)  # noqa: E731
+        kind, model = load_embedder()  # 查询端跟随建库时的算法标签
+        embedder = make_embedder(kind, model)
+        if embedder is not None and not os.getenv("ARK_API_KEY"):
+            print("警告：库为语义向量模式但缺 ARK_API_KEY，红线检索跳过",
+                  file=sys.stderr)
+            embedder = None
+        if kind == "api" and embedder is not None:
+            print("红线检索：语义向量模式", file=sys.stderr)
+        redline_checker = lambda doc, idea_: classify(doc, idea_, index, embedder)  # noqa: E731
     except FileNotFoundError as e:
         print(f"警告：红线检索跳过 —— {e}", file=sys.stderr)
 

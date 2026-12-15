@@ -7,12 +7,16 @@
 - 检索：查询文本 embed 后与库内所有向量算余弦，top-k 返回
 
 embedding 的诚实说明（重要）：
-当前实现是本地确定性字符 n-gram 哈希词袋（unigram + bigram，L2 归一），
-本质是**词面相似度**，不是语义向量——它共享"烟""贷""治愈"这类特征字，
-抓不住完全不同字面的同义表述。选它是因为 ARK 账号未开通 embedding
-模型（2026-12-14 实测 404×3），本地方案零成本、离线、可复现。
-架构上 embed_text() 是唯一插槽：开通方舟 embedding 后替换此函数 +
-重建索引即可，检索/阈值/闸门逻辑零改动。此局限已记入 DECISIONS D-007。
+双实现、可插拔——
+1. 本地确定性字符 n-gram 哈希词袋（默认）：unigram + bigram，L2 归一，
+   本质是**词面相似度**，不是语义向量——它共享"烟""贷""治愈"这类
+   特征字，抓不住完全不同字面的同义表述。零成本、离线、可复现、
+   可解释（单测依赖这些性质）。
+2. 方舟语义向量（--embedder api）：调 embeddings API，按意思打分。
+   需 ARK_EMBED_MODEL（推荐推理接入点 ep- ID，部分账号不允许模型
+   ID 直调，实测 404）与 ARK_API_KEY；按量计费。
+库 meta 表记录建库用的算法标签，查询端自动跟随同一套，避免两种
+坐标系混比。此双轨设计记入 DECISIONS D-007。
 
 用法：
     python src/redline_kb.py --build                 # 建库
@@ -23,6 +27,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import re
 import sqlite3
 from collections import Counter
@@ -92,6 +97,45 @@ def embed_text(text: str, idf: dict | None = None) -> list[float]:
     return [x / norm for x in vec] if norm else vec
 
 
+def embed_api(texts: list[str], model: str | None = None) -> list[list[float]]:
+    """方舟 embeddings API 批量向量化（语义向量，网络依赖、按量计费）。
+
+    model 缺省读环境变量 ARK_EMBED_MODEL——优先填推理接入点 ep- ID
+    （部分账号不允许模型 ID 直调，实测 404）；API Key 沿用 ARK_API_KEY。
+    与哈希词袋接口同构（文本进、向量出），是 embed_text() 插槽的
+    语义实现。语义向量不叠 IDF：那是词面哈希的专属补偿技巧，
+    对语义坐标没有意义。
+    """
+    import requests  # 延迟导入：离线路径与单测不承担本函数的网络依赖
+
+    if not model:
+        model = os.getenv("ARK_EMBED_MODEL", "")
+    if not model:
+        raise RuntimeError(
+            "缺少 ARK_EMBED_MODEL（方舟推理接入点 ep- ID）。"
+            "请在 .env 中设置后再使用 --embedder api"
+        )
+    key = os.getenv("ARK_API_KEY", "")
+    if not key:
+        raise RuntimeError("缺少 ARK_API_KEY，无法调用方舟 embeddings")
+
+    out: list[list[float]] = []
+    CHUNK = 16  # 方舟单请求条数上限内取保守值；手册 12 条一次装得下
+    for i in range(0, len(texts), CHUNK):
+        batch = texts[i:i + CHUNK]
+        r = requests.post(
+            "https://ark.cn-beijing.volces.com/api/v3/embeddings",
+            headers={"Authorization": f"Bearer {key}"},
+            json={"model": model, "input": batch},
+            timeout=30,
+        )
+        r.raise_for_status()
+        data = r.json()["data"]
+        data.sort(key=lambda d: d["index"])  # API 不保证返回顺序
+        out.extend(d["embedding"] for d in data)
+    return out
+
+
 def compute_idf(entries: list[dict]) -> dict:
     """从手册自身算 IDF：df = 该 token 出现在几条红线里。
 
@@ -120,23 +164,41 @@ def load_entries() -> list[dict]:
     return [json.loads(l) for l in KB_JSONL.read_text(encoding="utf-8").splitlines() if l.strip()]
 
 
-def build_db() -> int:
-    """把每条红线的 text embed 后写进 SQLite（IDF 加权）。返回条数。"""
+def build_db(embedder: str = "hash", model: str | None = None) -> int:
+    """把每条红线的 text embed 后写进 SQLite。返回条数。
+
+    embedder="hash"：本地哈希词袋 + IDF 加权（离线，默认）。
+    embedder="api"：方舟语义向量（需 ARK_EMBED_MODEL / ARK_API_KEY）。
+    库内 meta 表记录本次建库用的 embedder 标签——查询端必须用
+    同一套算法向量化，否则余弦比对的是两种不相容的坐标系。
+    """
     entries = load_entries()
-    idf = compute_idf(entries)
+    if embedder == "api":
+        vecs = embed_api([e["text"] for e in entries], model)
+        tag = f"api:{model or os.getenv('ARK_EMBED_MODEL', '')}"
+    elif embedder == "hash":
+        idf = compute_idf(entries)
+        vecs = [embed_text(e["text"], idf) for e in entries]
+        tag = "hash"
+    else:
+        raise ValueError(f"未知 embedder: {embedder}")
+
     conn = sqlite3.connect(KB_DB)
     conn.execute("DROP TABLE IF EXISTS redlines")
+    conn.execute("DROP TABLE IF EXISTS meta")
     conn.execute(
         "CREATE TABLE redlines ("
         "id TEXT PRIMARY KEY, category TEXT, severity TEXT, "
         "basis TEXT, text TEXT, vec BLOB)"
     )
-    for e in entries:
+    for e, v in zip(entries, vecs):
         conn.execute(
             "INSERT INTO redlines VALUES (?,?,?,?,?,?)",
             (e["id"], e["category"], e["severity"], e["basis"], e["text"],
-             json.dumps(embed_text(e["text"], idf)).encode()),
+             json.dumps(v).encode()),
         )
+    conn.execute("CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT)")
+    conn.execute("INSERT INTO meta VALUES ('embedder', ?)", (tag,))
     conn.commit()
     conn.close()
     return len(entries)
@@ -164,14 +226,44 @@ def load_index() -> list[dict]:
     ]
 
 
-def retrieve(query_text: str, index: list[dict], top_k: int = 3) -> list[dict]:
+def load_embedder() -> tuple[str, str]:
+    """读库的 embedder 标签，返回 (kind, model)。kind 为 'hash' 或 'api'。
+
+    旧库没有 meta 表时按 hash 处理（向后兼容）。
+    """
+    if not KB_DB.exists():
+        return ("hash", "")
+    conn = sqlite3.connect(KB_DB)
+    try:
+        row = conn.execute("SELECT v FROM meta WHERE k='embedder'").fetchone()
+    except sqlite3.OperationalError:
+        row = None
+    conn.close()
+    if row and row[0].startswith("api:"):
+        return ("api", row[0][4:])
+    return ("hash", "")
+
+
+def make_embedder(kind: str, model: str = ""):
+    """按库标签产出查询端向量化函数；hash 路径返回 None（retrieve 内部处理）。"""
+    if kind == "api":
+        return lambda t: embed_api([t], model or None)[0]
+    return None
+
+
+def retrieve(query_text: str, index: list[dict], top_k: int = 3,
+             embedder=None) -> list[dict]:
     """查询 -> top-k 条目（带 score）。纯函数式的核心检索步。
 
-    IDF 表从当前库内条目现算（条目少，代价可忽略），保证查询向量
-    与库内向量的加权口径永远一致。
+    embedder=None 时走哈希词袋 + IDF（离线默认，与旧库兼容）；
+    传入自定义向量化函数（如 make_embedder('api') 产出的闭包）时，
+    查询向量与库内向量的口径一致性由建库时的 meta 标签保证。
     """
-    idf = compute_idf([{"text": e["text"]} for e in index])
-    qv = embed_text(query_text, idf)
+    if embedder is None:
+        idf = compute_idf([{"text": e["text"]} for e in index])
+        qv = embed_text(query_text, idf)
+    else:
+        qv = embedder(query_text)
     scored = [{**e, "score": round(cosine(qv, e["vec"]), 4)} for e in index]
     scored.sort(key=lambda e: -e["score"])
     return scored[:top_k]
@@ -198,14 +290,18 @@ def build_query_text(doc_text: str, idea: str = "",
     return "\n".join(p for p in parts if p)
 
 
-def classify(doc_text: str, idea: str, index: list[dict]) -> dict | None:
+def classify(doc_text: str, idea: str, index: list[dict],
+             embedder=None) -> dict | None:
     """闸门用的判定函数：查手册 + 双阈值裁决，返回 finding 或 None。
 
+    embedder 参数透传给 retrieve；hash 之外的自定义向量化函数
+    必须与建库时的算法一致（见 build_db 的 meta 标签约定）。
     阈值按 top-1 条目的严重级分档：硬红线走 0.55（block）、灰区走
     0.49（warn）。未达阈值的相似度一律不产生 finding——宁可漏报
     也不拿 0.4x 的词面相似度冤枉正常品类。
     """
-    hits = retrieve(build_query_text(doc_text, idea), index, top_k=3)
+    hits = retrieve(build_query_text(doc_text, idea), index, top_k=3,
+                    embedder=embedder)
     if not hits:
         return None
     top = hits[0]
@@ -223,15 +319,19 @@ def classify(doc_text: str, idea: str, index: list[dict]) -> dict | None:
 def main(argv=None):
     parser = argparse.ArgumentParser(description="红线手册检索层")
     parser.add_argument("--build", action="store_true", help="从 redlines.jsonl 建库")
+    parser.add_argument("--embedder", choices=["hash", "api"], default="hash",
+                        help="建库向量化算法（api 需 ARK_EMBED_MODEL；查询端自动跟随库标签）")
     parser.add_argument("--query", help="手动检索演示")
     args = parser.parse_args(argv)
 
     if args.build:
-        n = build_db()
-        print(f"建库完成：{n} 条红线 -> {KB_DB}")
+        n = build_db(embedder=args.embedder)
+        print(f"建库完成：{n} 条红线 -> {KB_DB}（embedder={args.embedder}）")
         return 0
     if args.query:
-        hits = retrieve(args.query, load_index())
+        kind, model = load_embedder()
+        hits = retrieve(args.query, load_index(), top_k=3,
+                        embedder=make_embedder(kind, model))
         for h in hits:
             print(f"{h['score']:.3f} [{h['severity']}] {h['id']} {h['category']}")
         return 0
