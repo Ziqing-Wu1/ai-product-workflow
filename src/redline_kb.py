@@ -34,6 +34,12 @@ from collections import Counter
 from math import sqrt
 from pathlib import Path
 
+try:  # .env 兜底（密钥/接入点 ID 都可能放这里）；库缺失时走纯环境变量
+    from dotenv import load_dotenv
+    load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+except ImportError:
+    pass
+
 ROOT = Path(__file__).resolve().parent.parent
 KB_JSONL = ROOT / "knowledge" / "redlines.jsonl"
 KB_DB = ROOT / "knowledge" / "redlines.db"
@@ -120,19 +126,20 @@ def embed_api(texts: list[str], model: str | None = None) -> list[list[float]]:
         raise RuntimeError("缺少 ARK_API_KEY，无法调用方舟 embeddings")
 
     out: list[list[float]] = []
-    CHUNK = 16  # 方舟单请求条数上限内取保守值；手册 12 条一次装得下
-    for i in range(0, len(texts), CHUNK):
-        batch = texts[i:i + CHUNK]
+    # multimodal 接口（vision 接入点）的三个坑，实测 2026-12-15：
+    # ① 只支持 input=[{"type":"text","text":...}] 结构，不吃纯字符串数组
+    # ② 无论 input 几条，data 恒为单个 dict（无 index 列表）——批量失效，
+    #    必须逐条请求；12 条手册 = 12 次调用，量大时值得换文本款接入点
+    # ③ 响应维度 2048，data.embedding 直接是浮点数组
+    for t in texts:
         r = requests.post(
-            "https://ark.cn-beijing.volces.com/api/v3/embeddings",
+            "https://ark.cn-beijing.volces.com/api/v3/embeddings/multimodal",
             headers={"Authorization": f"Bearer {key}"},
-            json={"model": model, "input": batch},
+            json={"model": model, "input": [{"type": "text", "text": t}]},
             timeout=30,
         )
         r.raise_for_status()
-        data = r.json()["data"]
-        data.sort(key=lambda d: d["index"])  # API 不保证返回顺序
-        out.extend(d["embedding"] for d in data)
+        out.append(r.json()["data"]["embedding"])
     return out
 
 
